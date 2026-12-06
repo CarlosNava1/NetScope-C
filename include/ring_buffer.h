@@ -53,6 +53,9 @@ bool ring_buffer_pop(
     packet_buffer_item_t *item
 );
 
+/* Return the current number of queued packets */
+size_t ring_buffer_count(ring_buffer_t *buffer);
+
 /* Close the buffer and wake waiting threads */
 void ring_buffer_close(ring_buffer_t *buffer);
 

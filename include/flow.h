@@ -26,6 +26,7 @@ typedef struct {
 
     uint64_t packets;
     uint64_t bytes;
+    uint64_t first_seen_ms;
     uint64_t last_seen_ms;
 
     bool active;

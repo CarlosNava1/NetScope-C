@@ -14,3 +14,6 @@ build-asan/
 
 # System
 .DS_Store
+
+# Generated reports
+netscope_report.json

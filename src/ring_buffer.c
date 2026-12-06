@@ -155,6 +155,20 @@ bool ring_buffer_pop(
     return true;
 }
 
+/* Return the current number of queued packets */
+size_t ring_buffer_count(ring_buffer_t *buffer)
+{
+    if (buffer == NULL || !buffer->initialized) {
+        return 0;
+    }
+
+    pthread_mutex_lock(&buffer->mutex);
+    size_t count = buffer->count;
+    pthread_mutex_unlock(&buffer->mutex);
+
+    return count;
+}
+
 /* Close the buffer */
 void ring_buffer_close(ring_buffer_t *buffer)
 {

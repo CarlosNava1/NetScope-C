@@ -251,6 +251,7 @@ void flow_table_update(
             new_entry->key = key;
             new_entry->packets = 1;
             new_entry->bytes = packet_size;
+            new_entry->first_seen_ms = now;
             new_entry->last_seen_ms = now;
             new_entry->active = true;
             new_entry->deleted = false;
@@ -271,6 +272,7 @@ void flow_table_update(
         new_entry->key = key;
         new_entry->packets = 1;
         new_entry->bytes = packet_size;
+        new_entry->first_seen_ms = now;
         new_entry->last_seen_ms = now;
         new_entry->active = true;
         new_entry->deleted = false;

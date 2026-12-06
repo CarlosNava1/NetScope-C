@@ -6,6 +6,7 @@
 /* Ethernet constants */
 #define ETHERNET_HEADER_SIZE 14U
 #define ETHERTYPE_IPV4       0x0800U
+#define ETHERTYPE_ARP        0x0806U
 
 /* IPv4 constants */
 #define IPV4_MIN_HEADER_SIZE 20U
@@ -14,15 +15,22 @@
 #define IPV4_MF_FLAG         0x2000U
 
 /* Transport protocols */
-#define IPPROTO_TCP_VALUE 6U
-#define IPPROTO_UDP_VALUE 17U
+#define IPPROTO_ICMP_VALUE 1U
+#define IPPROTO_TCP_VALUE  6U
+#define IPPROTO_UDP_VALUE  17U
 
 #define TCP_MIN_HEADER_SIZE 20U
-#define UDP_HEADER_SIZE      8U
+#define UDP_HEADER_SIZE     8U
 
-/*
- * Read a 16-bit integer in network byte order.
- */
+/* ARP constants */
+#define ARP_HEADER_SIZE     28U
+#define ARP_ETHERNET_TYPE   1U
+#define ARP_IPV4_TYPE       0x0800U
+#define ARP_MAC_LENGTH      6U
+#define ARP_IPV4_LENGTH     4U
+#define ARP_REQUEST         1U
+#define ARP_REPLY           2U
+
 static uint16_t read_be16(const uint8_t *data)
 {
     return (uint16_t)(
@@ -31,9 +39,6 @@ static uint16_t read_be16(const uint8_t *data)
     );
 }
 
-/*
- * Read a 32-bit integer in network byte order.
- */
 static uint32_t read_be32(const uint8_t *data)
 {
     return ((uint32_t)data[0] << 24) |
@@ -42,10 +47,59 @@ static uint32_t read_be32(const uint8_t *data)
            (uint32_t)data[3];
 }
 
+/* Parse Ethernet/IPv4 ARP packets. */
+static parser_status_t parse_arp(
+    const uint8_t *frame,
+    size_t length,
+    packet_info_t *result
+)
+{
+    if (length < ETHERNET_HEADER_SIZE + ARP_HEADER_SIZE) {
+        return PARSER_TRUNCATED;
+    }
+
+    const uint8_t *arp = frame + ETHERNET_HEADER_SIZE;
+
+    uint16_t hardware_type = read_be16(&arp[0]);
+    uint16_t protocol_type = read_be16(&arp[2]);
+
+    uint8_t hardware_length = arp[4];
+    uint8_t protocol_length = arp[5];
+
+    uint16_t opcode = read_be16(&arp[6]);
+
+    if (hardware_type != ARP_ETHERNET_TYPE ||
+        protocol_type != ARP_IPV4_TYPE ||
+        hardware_length != ARP_MAC_LENGTH ||
+        protocol_length != ARP_IPV4_LENGTH) {
+        return PARSER_UNSUPPORTED_PROTOCOL;
+    }
+
+    if (opcode != ARP_REQUEST && opcode != ARP_REPLY) {
+        return PARSER_UNSUPPORTED_PROTOCOL;
+    }
+
+    result->arp_opcode = opcode;
+
+    memcpy(result->arp_sender_mac, &arp[8], ARP_MAC_LENGTH);
+    result->arp_sender_ip = read_be32(&arp[14]);
+
+    memcpy(result->arp_target_mac, &arp[18], ARP_MAC_LENGTH);
+    result->arp_target_ip = read_be32(&arp[24]);
+
+    result->payload_offset = ETHERNET_HEADER_SIZE + ARP_HEADER_SIZE;
+    result->payload_length =
+        length - result->payload_offset;
+
+    return PARSER_OK;
+}
+
+/* Parse IPv4 and its supported transport protocols. */
 static parser_status_t parse_ipv4(
     const uint8_t *frame,
     size_t length,
-    packet_info_t *result)
+    packet_info_t *result
+)
 {
     const size_t offset = ETHERNET_HEADER_SIZE;
 
@@ -100,10 +154,6 @@ static parser_status_t parse_ipv4(
     size_t ip_payload_length = total_length - ihl;
     size_t transport_offset = offset + ihl;
 
-    /*
-     * Transport headers may be incomplete in fragmented
-     * datagrams. We leave transport decoding for later.
-     */
     if (result->fragmented) {
         result->transport = TRANSPORT_NONE;
         result->payload_offset = transport_offset;
@@ -177,7 +227,8 @@ static parser_status_t parse_ipv4(
 parser_status_t packet_parse(
     const uint8_t *frame,
     size_t length,
-    packet_info_t *result)
+    packet_info_t *result
+)
 {
     if (frame == NULL || result == NULL) {
         return PARSER_MALFORMED;
@@ -194,11 +245,15 @@ parser_status_t packet_parse(
 
     result->ether_type = read_be16(&frame[12]);
 
-    if (result->ether_type != ETHERTYPE_IPV4) {
-        return PARSER_UNSUPPORTED_ETHERTYPE;
+    if (result->ether_type == ETHERTYPE_IPV4) {
+        return parse_ipv4(frame, length, result);
     }
 
-    return parse_ipv4(frame, length, result);
+    if (result->ether_type == ETHERTYPE_ARP) {
+        return parse_arp(frame, length, result);
+    }
+
+    return PARSER_UNSUPPORTED_ETHERTYPE;
 }
 
 const char *parser_status_string(parser_status_t status)
